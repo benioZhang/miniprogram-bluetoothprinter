@@ -187,6 +187,115 @@ _.COLOR = {
 };
 
 /**
+ * [QR_CODE QR Code commands]
+ * ESC/POS二维码打印指令集
+ * 基于ESC/POS标准规范实现
+ * 
+ * 指令格式说明：
+ * GS ( k <功能代码> <数据长度> <数据>
+ * 其中：GS = 0x1D, ( = 0x28, k = 0x6B
+ * 
+ * @type {Object}
+ */
+_.QR_CODE = {
+  /**
+   * 设置二维码模块大小
+   * 设置QR码中单个模块的像素大小
+   * 
+   * @param {number} size - 模块大小，范围1-16，默认推荐6
+   * @returns {Array} ESC/POS指令数组
+   * 
+   * 指令格式：GS ( k 3 0 49 67 n
+   * 十六进制：1D 28 6B 03 00 31 43 n
+   * 
+   * 示例：
+   * QR_MODULE_SIZE(6) -> [0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x06]
+   */
+  QR_MODULE_SIZE: function(size) {
+    // 参数验证
+    if (size < 1 || size > 16) {
+      console.warn(`二维码模块大小 ${size} 超出范围[1-16]，使用默认值6`);
+      size = 6;
+    }
+    return [0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x43, size];
+  },
+  
+  /**
+   * 设置二维码错误纠正等级
+   * 设置QR码的错误纠正能力级别
+   * 
+   * @param {number} level - 错误纠正等级：48=L(7%), 49=M(15%), 50=Q(25%), 51=H(30%)
+   * @returns {Array} ESC/POS指令数组
+   * 
+   * 指令格式：GS ( k 3 0 49 69 n
+   * 十六进制：1D 28 6B 03 00 31 45 n
+   * 
+   * 示例：
+   * QR_ERROR_LEVEL(49) -> [0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31]
+   */
+  QR_ERROR_LEVEL: function(level) {
+    // 参数验证
+    const validLevels = [48, 49, 50, 51]; // L, M, Q, H
+    if (!validLevels.includes(level)) {
+      console.warn(`二维码错误纠正等级 ${level} 无效，使用默认值49(M)`);
+      level = 49;
+    }
+    return [0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x45, level];
+  },
+  
+  /**
+   * 存储二维码数据到打印机缓存
+   * 将要打印的QR码数据发送到打印机内存
+   * 
+   * @param {string} data - 要编码的字符串数据
+   * @returns {Array} ESC/POS指令数组
+   * 
+   * 指令格式：GS ( k pL pH 49 80 48 d1...dk
+   * 十六进制：1D 28 6B pL pH 31 50 30 数据...
+   * 
+   * 数据长度计算：pL = (数据长度+3) & 0xFF, pH = (数据长度+3) >> 8
+   * 
+   * 示例：存储"ABC"
+   * QR_STORE_DATA("ABC") -> [0x1D, 0x28, 0x6B, 0x06, 0x00, 0x31, 0x50, 0x30, 0x41, 0x42, 0x43]
+   */
+  QR_STORE_DATA: function(data) {
+    const length = data.length + 3; // 包括功能代码(3字节)
+    const lowByte = length & 0xFF;      // 低8位
+    const highByte = (length >> 8) & 0xFF; // 高8位
+    
+    // 数据长度限制检查（通常不超过7084字节）
+    if (length > 7084) {
+      console.warn(`二维码数据长度 ${length} 可能超出打印机限制`);
+    }
+    
+    // 构建完整指令：头部 + 数据
+    const header = [0x1d, 0x28, 0x6b, lowByte, highByte, 0x31, 0x50, 0x30];
+    const dataBytes = Array.from(data).map(char => char.charCodeAt(0));
+    
+    console.log(`二维码数据存储: "${data}" (${data.length}字符) -> 指令长度:${length}`);
+    console.log(`数据十六进制: ${dataBytes.map(b => '0x' + b.toString(16).toUpperCase()).join(' ')}`);
+    
+    return header.concat(dataBytes);
+  },
+  
+  /**
+   * 打印已存储的二维码
+   * 执行QR码打印操作
+   * 
+   * @returns {Array} ESC/POS指令数组
+   * 
+   * 指令格式：GS ( k 3 0 49 81 48
+   * 十六进制：1D 28 6B 03 00 31 51 30
+   * 
+   * 注意：执行此指令前必须先设置模块大小、错误纠正等级并存储数据
+   * 
+   * 示例：
+   * QR_PRINT -> [0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30]
+   */
+  QR_PRINT: [0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30]
+};
+
+/**
  * [exports description]
  * @type {[type]}
  */
