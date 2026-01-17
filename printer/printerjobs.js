@@ -153,6 +153,85 @@ printerJobs.prototype.clear = function () {
 };
 
 /**
+ * 打印二维码 - 实现ESC/POS二维码打印指令
+ * 参考ESC/POS指令集：https://reference.epson-biz.com/modules/ref_escpos/index.php?content_id=143
+ * @param {string} content 二维码内容（支持数字、字母、符号）
+ * @param {number} size 二维码模块大小(1-16)，默认值为6
+ * @returns {printerJobs} 返回当前实例，支持链式调用
+ */
+printerJobs.prototype.printQRCode = function (content, size = 6) {
+  // 二维码大小限制在1-16之间，超出范围自动修正
+  size = Math.max(1, Math.min(16, size));
+  
+  console.log('=== 二维码打印指令开始 ===');
+  console.log('内容:', content);
+  console.log('模块大小:', size);
+  
+  // 1. 设置二维码模块大小 (GS ( k 0x03 0x00 0x31 0x43 n)
+  // n: 模块大小，范围1-16，默认6
+  const setModuleSize = [0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x43, size];
+  console.log('设置模块大小指令:', setModuleSize.map(b => '0x' + b.toString(16).padStart(2, '0')).join(' '));
+  this._enqueue(setModuleSize);
+  
+  // 2. 设置二维码纠错级别 (GS ( k 0x03 0x00 0x31 0x45 n)
+  // n: 纠错级别，'0'=7%, '1'=15%, '2'=25%, '3'=30%，默认'0'
+  const setErrorCorrection = [0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x45, 0x30];
+  console.log('设置纠错级别指令:', setErrorCorrection.map(b => '0x' + b.toString(16).padStart(2, '0')).join(' '));
+  this._enqueue(setErrorCorrection);
+  
+  // 3. 存储二维码数据 (GS ( k pL pH 0x31 0x50 0x30 d1...dn)
+  // pL pH: 数据长度（包括3个控制字节）
+  // d1...dn: 二维码内容
+  let dataLength = content.length + 3; // 3个控制字节
+  let pL = dataLength % 256; // 低字节
+  let pH = Math.floor(dataLength / 256); // 高字节
+  
+  const storeQRData = [0x1d, 0x28, 0x6b, pL, pH, 0x31, 0x50, 0x30];
+  console.log('存储二维码数据指令:', storeQRData.map(b => '0x' + b.toString(16).padStart(2, '0')).join(' '));
+  this._enqueue(storeQRData);
+  
+  // 4. 添加二维码内容
+  let uint8Array = this._encoder.encode(content);
+  let encoded = Array.from(uint8Array);
+  console.log('二维码内容编码:', encoded.map(b => '0x' + b.toString(16).padStart(2, '0')).join(' '));
+  this._enqueue(encoded);
+  
+  // 5. 打印二维码 (GS ( k 0x03 0x00 0x31 0x51 0x30)
+  const printQR = [0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30];
+  console.log('打印二维码指令:', printQR.map(b => '0x' + b.toString(16).padStart(2, '0')).join(' '));
+  this._enqueue(printQR);
+  
+  console.log('=== 二维码打印指令结束 ===');
+  
+  return this;
+};
+
+/**
+ * 打印位图
+ * @param {ArrayBuffer} imageData 位图数据
+ * @param {number} width 位图宽度
+ * @param {number} height 位图高度
+ */
+printerJobs.prototype.printImage = function (imageData, width, height) {
+  // 计算位图数据长度
+  let dataLength = width * height;
+  let pL = dataLength % 256;
+  let pH = Math.floor(dataLength / 256);
+  
+  // 发送GS v 0指令
+  this._enqueue([0x1d, 0x76, 0x30, 0x00]);
+  this._enqueue([width % 256, Math.floor(width / 256)]);
+  this._enqueue([height % 256, Math.floor(height / 256)]);
+  
+  // 添加位图数据
+  let uint8Array = new Uint8Array(imageData);
+  let encoded = Array.from(uint8Array);
+  this._enqueue(encoded);
+  
+  return this;
+};
+
+/**
  * 返回ArrayBuffer
  */
 printerJobs.prototype.buffer = function () {

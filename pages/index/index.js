@@ -36,7 +36,12 @@ Page({
   data: {
     devices: [],
     connected: false,
-    chs: []
+    chs: [],
+    printing: false,
+    progress: 0,
+    totalPackages: 0,
+    sentPackages: 0,
+    statusMessage: ''
   },
   onUnload() {
     this.closeBluetoothAdapter()
@@ -259,15 +264,80 @@ Page({
 
     let buffer = printerJobs.buffer();
     console.log('ArrayBuffer', 'length: ' + buffer.byteLength, ' hex: ' + ab2hex(buffer));
-    // 1.并行调用多次会存在写失败的可能性
-    // 2.建议每次写入不超过20字节
-    // 分包处理，延时调用
+    this._sendBuffer(buffer);
+  },
+
+  // 发送Buffer数据并显示进度
+  _sendBuffer(buffer) {
     const maxChunk = 20;
     const delay = 20;
-    for (let i = 0, j = 0, length = buffer.byteLength; i < length; i += maxChunk, j++) {
+    const length = buffer.byteLength;
+    const totalPackages = Math.ceil(length / maxChunk);
+    
+    console.log('=== 分包发送开始 ===');
+    console.log('总长度:', length, '字节');
+    console.log('分包大小:', maxChunk, '字节');
+    console.log('总包数:', totalPackages);
+    
+    this.setData({
+      printing: true,
+      totalPackages: totalPackages,
+      sentPackages: 0,
+      progress: 0,
+      statusMessage: '正在传输[0/' + totalPackages + ']'
+    });
+    
+    for (let i = 0, j = 0; i < length; i += maxChunk, j++) {
       let subPackage = buffer.slice(i, i + maxChunk <= length ? (i + maxChunk) : length);
-      setTimeout(this._writeBLECharacteristicValue, j * delay, subPackage);
+      
+      // 打印分包信息
+      const subPackageArray = Array.from(new Uint8Array(subPackage));
+      console.log(`分包 ${j + 1}/${totalPackages} (${subPackageArray.length}字节):`, 
+        subPackageArray.map(b => '0x' + b.toString(16).padStart(2, '0')).join(' '));
+      
+      setTimeout(this._writeBLECharacteristicValueWithProgress, j * delay, subPackage, j + 1, totalPackages);
     }
+  },
+
+  // 带进度的蓝牙写入
+  _writeBLECharacteristicValueWithProgress(buffer, packageNumber, totalPackages) {
+    wx.writeBLECharacteristicValue({
+      deviceId: this._deviceId,
+      serviceId: this._serviceId,
+      characteristicId: this._characteristicId,
+      value: buffer,
+      success: (res) => {
+        console.log(`分包 ${packageNumber}/${totalPackages} 发送成功`);
+        this.setData({
+          sentPackages: packageNumber,
+          progress: Math.round((packageNumber / totalPackages) * 100),
+          statusMessage: '正在传输[' + packageNumber + '/' + totalPackages + ']'
+        });
+        
+        if (packageNumber === totalPackages) {
+          console.log('=== 分包发送完成 ===');
+          setTimeout(() => {
+            this.setData({
+              printing: false,
+              statusMessage: '打印指令发送成功'
+            });
+            // 3秒后清除状态信息
+            setTimeout(() => {
+              this.setData({
+                statusMessage: ''
+              });
+            }, 3000);
+          }, 500);
+        }
+      },
+      fail: (res) => {
+        console.log(`分包 ${packageNumber}/${totalPackages} 发送失败:`, res);
+        this.setData({
+          printing: false,
+          statusMessage: '打印失败'
+        });
+      }
+    });
   },
   _writeBLECharacteristicValue(buffer) {
     wx.writeBLECharacteristicValue({
@@ -328,5 +398,108 @@ Page({
         }
       }
     })
+  },
+
+  // 选择图片并打印
+  chooseImageAndPrint() {
+    wx.chooseImage({
+      count: 1,
+      sizeType: ['original', 'compressed'],
+      sourceType: ['album'],
+      success: (res) => {
+        const tempFilePath = res.tempFilePaths[0];
+        this._convertImageToBitmap(tempFilePath);
+      },
+      fail: (res) => {
+        console.log('chooseImage fail', res);
+        wx.showToast({
+          title: '选择图片失败',
+          icon: 'none'
+        });
+      }
+    });
+  },
+
+  // 将图片转换为位图
+  _convertImageToBitmap(imagePath) {
+    wx.getImageInfo({
+      src: imagePath,
+      success: (res) => {
+        const canvas = wx.createCanvasContext('printCanvas');
+        const canvasWidth = 384; // 58mm纸宽对应的像素宽度
+        const scale = canvasWidth / res.width;
+        const canvasHeight = Math.round(res.height * scale);
+        
+        canvas.drawImage(imagePath, 0, 0, canvasWidth, canvasHeight);
+        canvas.draw(false, () => {
+          wx.canvasGetImageData({
+            canvasId: 'printCanvas',
+            x: 0,
+            y: 0,
+            width: canvasWidth,
+            height: canvasHeight,
+            success: (imageData) => {
+              this._convertToBitmap(imageData, canvasWidth, canvasHeight);
+            },
+            fail: (res) => {
+              console.log('canvasGetImageData fail', res);
+              wx.showToast({
+                title: '图片转换失败',
+                icon: 'none'
+              });
+            }
+          });
+        });
+      },
+      fail: (res) => {
+        console.log('getImageInfo fail', res);
+        wx.showToast({
+          title: '获取图片信息失败',
+          icon: 'none'
+        });
+      }
+    });
+  },
+
+  // 将图片数据转换为打印机可识别的位图
+  _convertToBitmap(imageData, width, height) {
+    const pixels = imageData.data;
+    const bitmap = new Uint8Array(Math.ceil(width * height / 8));
+    
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const pixelIndex = (y * width + x) * 4;
+        const r = pixels[pixelIndex];
+        const g = pixels[pixelIndex + 1];
+        const b = pixels[pixelIndex + 2];
+        const a = pixels[pixelIndex + 3];
+        
+        // 转换为黑白（阈值128）
+        const gray = (r * 0.299 + g * 0.587 + b * 0.114) * (a / 255);
+        const isBlack = gray < 128;
+        
+        if (isBlack) {
+          const byteIndex = Math.floor((y * width + x) / 8);
+          const bitIndex = 7 - ((y * width + x) % 8);
+          bitmap[byteIndex] |= (1 << bitIndex);
+        }
+      }
+    }
+    
+    // 创建打印任务
+    const printerJobs = new PrinterJobs();
+    printerJobs.setAlign('ct').printImage(bitmap.buffer, width, height).println();
+    
+    const buffer = printerJobs.buffer();
+    this._sendBuffer(buffer);
+  },
+
+  // 打印二维码测试
+  printQRCodeTest() {
+    const printerJobs = new PrinterJobs();
+    printerJobs.setAlign('ct').printQRCode('https://www.example.com', 6).println();
+    
+    const buffer = printerJobs.buffer();
+    this._sendBuffer(buffer);
   }
 })
