@@ -38,11 +38,42 @@
         <view>特性值: {{item.value}}</view>
       </view>
     </view>
+    
+    <!-- 打印状态管理区域 -->
+    <view class="print-status" wx:if="{{isPrinting}}">
+      <view class="status-title">打印状态</view>
+      <view class="progress-container">
+        <progress percent="{{printProgress}}" stroke-width="6" active="true" />
+        <text class="progress-text">{{printStatusText}}</text>
+      </view>
+    </view>
+    
     <view class="btn-area">
       <button wx:if="{{canWrite}}" type="primary" bindtap="writeBLECharacteristicValue" style="margin-bottom: 10px;">
-        写数据
+        打印示例
+      </button>
+      <button wx:if="{{canWrite}}" type="primary" bindtap="printQRCode" style="margin-bottom: 10px;">
+        打印二维码
+      </button>
+      <button wx:if="{{canWrite}}" type="primary" bindtap="printImage" style="margin-bottom: 10px;">
+        打印图片
       </button>
       <button bindtap="closeBLEConnection">断开连接</button>
     </view>
   </view>
+  
+  <!-- 图片预览区域 -->
+  <view class="page-section" wx:if="{{selectedImage}}">
+    <view class="image-preview">
+      <text class="preview-title">图片预览</text>
+      <image src="{{selectedImage}}" mode="aspectFit" class="preview-image"></image>
+      <view class="preview-buttons">
+        <button type="primary" size="mini" bindtap="confirmPrintImage">确认打印</button>
+        <button size="mini" bindtap="cancelPrintImage">取消</button>
+      </view>
+    </view>
+  </view>
+  
+  <!-- Canvas用于图片处理 -->
+  <canvas type="2d" id="imageCanvas" style="width: 0; height: 0; position: absolute; left: -9999px;"></canvas>
 </view>
