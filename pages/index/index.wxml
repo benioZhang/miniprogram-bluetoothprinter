@@ -42,7 +42,24 @@
       <button wx:if="{{canWrite}}" type="primary" bindtap="writeBLECharacteristicValue" style="margin-bottom: 10px;">
         写数据
       </button>
+      <button wx:if="{{canWrite}}" type="primary" bindtap="printQRCodeTest" style="margin-bottom: 10px;">
+        打印二维码
+      </button>
+      <button wx:if="{{canWrite}}" type="primary" bindtap="chooseImageAndPrint" style="margin-bottom: 10px;">
+        打印图片
+      </button>
       <button bindtap="closeBLEConnection">断开连接</button>
     </view>
   </view>
+  
+  <!-- 打印状态显示区域 -->
+  <view class="print-status" wx:if="{{printing || statusMessage}}">
+    <view class="status-message">{{statusMessage}}</view>
+    <view class="progress-bar" wx:if="{{printing}}">
+      <view class="progress-fill" style="width: {{progress}}%"></view>
+    </view>
+  </view>
+  
+  <!-- 隐藏的Canvas用于图片转换 -->
+  <canvas canvas-id="printCanvas" style="width: 384px; height: 0px; position: absolute; left: -9999px;"></canvas>
 </view>
